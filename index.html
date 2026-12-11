@@ -1385,6 +1385,16 @@
     <div class="tab-panel" data-tab-panel="roast-matrix" hidden>
       <div style="padding:18px 22px 4px;"><h2>各月 焙煎後実質原価 (円/kg)</h2></div>
       <p class="hint" style="padding:0 22px 10px;">配合するすべての使用用途・商品にその月の原価データが揃わない場合は「―」と表示されます。</p>
+      <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; padding:0 22px 10px;">
+        <div class="field" style="width:140px;">
+          <label for="rm-avg-start">平均 開始月</label>
+          <input type="text" inputmode="numeric" class="month-input" id="rm-avg-start" placeholder="202606" value="2026-06">
+        </div>
+        <div class="field" style="width:140px;">
+          <label for="rm-avg-end">平均 終了月</label>
+          <input type="text" inputmode="numeric" class="month-input" id="rm-avg-end" placeholder="202611" value="2026-11">
+        </div>
+      </div>
       <div class="table-wrap">
         <table class="matrix" id="roast-matrix"></table>
         <div class="empty" id="roast-matrix-empty" style="display:none;">焙煎豆商品を登録すると、ここに月次原価が表示されます。</div>
@@ -4325,9 +4335,15 @@
     const orderedProducts = groupOrder.flatMap(type => roastedProducts.filter(p => p.type === type));
     const currentMonth = currentMonthStr();
 
+    const avgStart = document.getElementById("rm-avg-start").value;
+    const avgEnd = document.getElementById("rm-avg-end").value;
+    const avgRangeValid = /^\d{4}-\d{2}$/.test(avgStart) && /^\d{4}-\d{2}$/.test(avgEnd) && avgStart <= avgEnd;
+
     const thead = document.createElement("thead");
     const headRow = document.createElement("tr");
-    headRow.innerHTML = `<th class="brand-col">焙煎商品</th><th>商品名2</th><th>配合タイプ</th>` + months.map(m => {
+    headRow.innerHTML = `<th class="brand-col">焙煎商品</th><th>商品名2</th><th>配合タイプ</th>` +
+      `<th class="num">${avgRangeValid ? `${monthLabel(avgStart)}〜${monthLabel(avgEnd)} 平均` : "平均(期間を指定)"}</th>` +
+      months.map(m => {
       const isCurrent = m === currentMonth;
       return `<th class="num${isCurrent ? " current-month" : ""}">${monthLabel(m)}${isCurrent ? `<span class="sub">今月</span>` : ""}</th>`;
     }).join("");
@@ -4339,7 +4355,22 @@
     const tbody = document.createElement("tbody");
     orderedProducts.forEach(p => {
       const tr = document.createElement("tr");
-      let cells = `<td class="brand-col">${p.name}</td><td class="wrap">${p.name2 || "—"}</td><td><span class="badge ${badgeClass[p.type]}">${roastTypeLabel(p.type)}</span></td>`;
+      let avgCell;
+      if (!avgRangeValid) {
+        avgCell = `<td class="cell empty-cell" title="開始月・終了月を指定してください">―</td>`;
+      } else {
+        const valuesInRange = months
+          .filter(m => m >= avgStart && m <= avgEnd)
+          .map(m => roastedCostMap[p.id] && roastedCostMap[p.id][m])
+          .filter(v => v != null);
+        if (valuesInRange.length === 0) {
+          avgCell = `<td class="cell empty-cell" title="指定期間内に原価データがありません">―</td>`;
+        } else {
+          const avg = valuesInRange.reduce((s, v) => s + v, 0) / valuesInRange.length;
+          avgCell = `<td class="cell" style="font-weight:600;" title="${valuesInRange.length}ヶ月分の平均">¥${fmt(avg)}<span class="unit">/kg</span></td>`;
+        }
+      }
+      let cells = `<td class="brand-col">${p.name}</td><td class="wrap">${p.name2 || "—"}</td><td><span class="badge ${badgeClass[p.type]}">${roastTypeLabel(p.type)}</span></td>${avgCell}`;
       months.forEach(m => {
         const price = roastedCostMap[p.id] && roastedCostMap[p.id][m];
         const curCls = m === currentMonth ? " current-month" : "";
@@ -4850,6 +4881,8 @@
   document.getElementById("c-cancel-edit").addEventListener("click", cancelContractEdit);
 
   document.querySelectorAll(".month-input").forEach(attachMonthInputMask);
+  document.getElementById("rm-avg-start").addEventListener("change", renderRoastMatrix);
+  document.getElementById("rm-avg-end").addEventListener("change", renderRoastMatrix);
   initDrip();
 
   document.querySelectorAll(".tab-btn").forEach(btn => {
