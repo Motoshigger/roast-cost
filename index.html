@@ -4413,7 +4413,7 @@
     empty.style.display = "none";
 
     const { roastedCostMap, missingMap, months: monthsRaw } = computeRoastedCostMap();
-    const months = orderMonthsCurrentFirst(monthsRaw);
+    const months = [...monthsRaw].sort(); // 古い月→新しい月の順(過去にさかのぼって確認できるように)
     const groupOrder = ["premix", "aftermix", "single"];
     const orderedProducts = groupOrder.flatMap(type => roastedProducts.filter(p => p.type === type));
     const currentMonth = currentMonthStr();
@@ -4450,6 +4450,15 @@
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
+
+    // 開いた直後は当月が見える位置までスクロールしておく(左にスクロールすればさらに過去にさかのぼれる)
+    const wrap = table.closest(".table-wrap");
+    if (wrap) {
+      requestAnimationFrame(() => {
+        const curTh = table.querySelector("th.current-month");
+        if (curTh) wrap.scrollLeft = Math.max(0, curTh.offsetLeft - 200);
+      });
+    }
   }
 
   // ==================== ドリップパック原価計算(PSI) ====================
