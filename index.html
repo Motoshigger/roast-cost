@@ -3908,7 +3908,7 @@
     const extContribs = entries.flatMap(e => extensionContribsForEntry(e, tableHorizon));
     const backfillContribs = computeBackfillContribs(baseContribs);
     const allContribs = baseContribs.concat(extContribs).concat(backfillContribs);
-    const months = orderMonthsCurrentFirst([...new Set(allContribs.map(c => c.month))]);
+    const months = [...new Set(allContribs.map(c => c.month))].sort(); // 古い月→新しい月の順(過去にさかのぼって確認できるように)
 
     const usageByBrand = {};
     const countryProductByBrand = {};
@@ -3994,6 +3994,15 @@
         fillSpotFromPrevMonth(td.dataset.fillBrand, td.dataset.fillMonth, Number(td.dataset.fillPrice));
       });
     });
+
+    // 開いた直後は当月が見える位置までスクロールしておく(左にスクロールすればさらに過去にさかのぼれる)
+    const wrap = table.closest(".table-wrap");
+    if (wrap) {
+      requestAnimationFrame(() => {
+        const curTh = table.querySelector("th.current-month");
+        if (curTh) wrap.scrollLeft = Math.max(0, curTh.offsetLeft - 200);
+      });
+    }
   }
 
   function fillSpotFromPrevMonth(brand, month, price) {
