@@ -2743,8 +2743,8 @@
   }
 
   function addContract() {
-    const country = document.getElementById("c-country").value.trim();
-    const product = document.getElementById("c-product").value.trim();
+    const country = normalizeSpaceText(document.getElementById("c-country").value);
+    const product = normalizeSpaceText(document.getElementById("c-product").value);
     const supplier = document.getElementById("c-supplier").value.trim();
     const contractNo = document.getElementById("c-contract-no").value.trim();
     const usage = document.getElementById("c-usage").value.trim();
@@ -2830,8 +2830,8 @@
   }
 
   function addSpot() {
-    const country = document.getElementById("s-country").value.trim();
-    const product = document.getElementById("s-product").value.trim();
+    const country = normalizeSpaceText(document.getElementById("s-country").value);
+    const product = normalizeSpaceText(document.getElementById("s-product").value);
     const month = document.getElementById("s-month").value;
     const price = Number(document.getElementById("s-price").value);
     const qtyRaw = document.getElementById("s-qty").value;
@@ -4831,6 +4831,36 @@
     nextRoastId = data.nextRoastId || (Math.max(0, ...roastedProducts.map(p => p.id)) + 1);
     changeLog = data.changeLog || [];
     historicalUsageKg = data.historicalUsageKg || {};
+    return normalizeEntrySpacing();
+  }
+
+  // 全角/半角スペースの混在を解消する(例: "コロンビア　スプレモ" と "コロンビア スプレモ" を同一視できるように統一)
+  function normalizeSpaceText(s) {
+    return (s || "").replace(/　/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  // entries(契約生豆・当月買い)の生産国/商品名/銘柄名の空白表記を統一する。変更があればtrueを返す。
+  function normalizeEntrySpacing() {
+    let changed = false;
+    entries.forEach(e => {
+      const nCountry = normalizeSpaceText(e.country);
+      const nProduct = normalizeSpaceText(e.product);
+      const nBrand = `${nCountry} ${nProduct}`;
+      if (e.country !== nCountry || e.product !== nProduct || e.brand !== nBrand) {
+        e.country = nCountry;
+        e.product = nProduct;
+        e.brand = nBrand;
+        changed = true;
+      }
+    });
+    if (hiddenBrands && hiddenBrands.length) {
+      const nHidden = hiddenBrands.map(normalizeSpaceText);
+      if (JSON.stringify(nHidden) !== JSON.stringify(hiddenBrands)) {
+        hiddenBrands = nHidden;
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   // 変更履歴に1件追記する(最新300件のみ保持)
@@ -4909,7 +4939,8 @@
     if (unsubscribeSnapshot) unsubscribeSnapshot();
     unsubscribeSnapshot = ledgerDocRef.onSnapshot(doc => {
       if (doc.exists) {
-        applyState(doc.data());
+        const changed = applyState(doc.data());
+        if (changed) { saveStateLocal(); saveToFirestore(); }
       }
       renderAll();
     }, err => {
@@ -5028,8 +5059,9 @@
     // 共有データの取得が完了する前に何か操作された場合に、
     // 仮データで共有データを上書きしてしまう事故につながるため、必ず取得後に反映する。
     ledgerDocRef.get().then(doc => {
+      let normalizedOnLoad = false;
       if (doc.exists) {
-        applyState(doc.data());
+        normalizedOnLoad = applyState(doc.data());
       } else if (!loadStateLocal()) {
         entries.push({ id: nextId++, kind: "contract", country: "エチオピア", product: "イルガチェフェ", brand: "エチオピア イルガチェフェ", supplier: "〇〇商事", contractNo: "2026-0142", usage: "シングルオリジン販売用", start: "2026-08", end: "2026-12", bags: 10, weight: 30, price: 900, openingRemaining: null });
         nextId = 2;
@@ -5040,6 +5072,7 @@
       subscribeToLedger();
       subscribeToDrip();
       suppressSave = false;
+      if (normalizedOnLoad) { saveStateLocal(); saveToFirestore(); }
     }).catch(err => {
       if (err.code === "permission-denied") {
         gateErrorEl.textContent = "このアカウント(" + user.email + ")にはアクセス権がありません。管理者に許可リストへの追加を依頼してください。";
