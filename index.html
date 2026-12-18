@@ -943,6 +943,7 @@
       <p class="hint">その月の価格だけを記録できます。数量を入れると、同月に契約分がある場合の加重平均に反映されます。使用用途を入力すると、各月生豆原価タブと各月焙煎豆原価タブでその用途の原価に反映されます。</p>
       <p class="error" id="s-error"></p>
       <button class="btn money" id="s-add">＋ 当月買いを追加</button>
+      <button class="btn" id="s-cancel-edit" type="button" style="display:none;">キャンセル</button>
     </div>
 
     <div class="tab-panel" data-tab-panel="arrival" hidden>
@@ -1567,6 +1568,7 @@
   let draftComponents = [];
   let editingRoastId = null;
   let editingContractId = null;
+  let editingSpotId = null;
   let changeLog = [];
   let historicalUsageKg = {}; // SMILE V2等からの過去実績集計値: { 使用用途: { 月: kg } }。実際の入荷処理が記録された月はそちらを優先表示する。
 
@@ -2854,14 +2856,54 @@
     }
     errEl.textContent = "";
     const brand = `${country} ${product}`;
-    entries.push({ id: nextId++, kind: "spot", country, product, brand, month, price, qty, usage });
-    logChange(`当月買いを追加: ${brand}(${monthLabel(month)})`);
+    if (editingSpotId !== null) {
+      const idx = entries.findIndex(e => e.id === editingSpotId);
+      if (idx !== -1) {
+        entries[idx] = { id: editingSpotId, kind: "spot", country, product, brand, month, price, qty, usage };
+      }
+      editingSpotId = null;
+      document.getElementById("s-add").textContent = "＋ 当月買いを追加";
+      document.getElementById("s-cancel-edit").style.display = "none";
+      logChange(`当月買いを編集: ${brand}(${monthLabel(month)})`);
+    } else {
+      entries.push({ id: nextId++, kind: "spot", country, product, brand, month, price, qty, usage });
+      logChange(`当月買いを追加: ${brand}(${monthLabel(month)})`);
+    }
     document.getElementById("s-country").value = "";
     document.getElementById("s-product").value = "";
     document.getElementById("s-price").value = "";
     document.getElementById("s-qty").value = "";
     document.getElementById("s-usage").value = "";
     render();
+  }
+
+  function startEditSpot(id) {
+    const e = entries.find(e => e.id === id && e.kind === "spot");
+    if (!e) return;
+    editingSpotId = id;
+    document.getElementById("s-country").value = e.country;
+    document.getElementById("s-product").value = e.product;
+    document.getElementById("s-month").value = e.month;
+    document.getElementById("s-price").value = e.price;
+    document.getElementById("s-qty").value = e.qty != null ? e.qty : "";
+    document.getElementById("s-usage").value = e.usage || "";
+    document.getElementById("s-error").textContent = "";
+    document.getElementById("s-add").textContent = "変更を保存";
+    document.getElementById("s-cancel-edit").style.display = "inline-flex";
+    if (activeTab !== "spot") {
+      document.querySelector('.tab-btn[data-tab="spot"]').click();
+    }
+    document.getElementById("s-country").scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+
+  function cancelSpotEdit() {
+    editingSpotId = null;
+    ["s-country", "s-product", "s-month", "s-price", "s-qty", "s-usage"].forEach(id => {
+      document.getElementById(id).value = "";
+    });
+    document.getElementById("s-error").textContent = "";
+    document.getElementById("s-add").textContent = "＋ 当月買いを追加";
+    document.getElementById("s-cancel-edit").style.display = "none";
   }
 
   function removeEntry(id) {
@@ -3789,13 +3831,19 @@
           <td>${monthLabel(e.month)}</td>
           <td class="num">${e.qty ? fmt1(e.qty) + " kg" : "—"}</td>
           <td class="num">¥${fmt(e.price)}<span class="sub">/kg</span></td>
-          <td class="remove"><button class="icon-btn" data-remove="${e.id}" aria-label="削除" title="削除">✕</button></td>
+          <td class="remove" style="white-space:nowrap;">
+            <button class="icon-btn" data-edit-spot="${e.id}" aria-label="編集" title="編集">✎</button>
+            <button class="icon-btn" data-remove="${e.id}" aria-label="削除" title="削除">✕</button>
+          </td>
         `;
       }
       body.appendChild(tr);
     });
     body.querySelectorAll("[data-remove]").forEach(btn => {
       btn.addEventListener("click", () => removeEntry(Number(btn.dataset.remove)));
+    });
+    body.querySelectorAll("[data-edit-spot]").forEach(btn => {
+      btn.addEventListener("click", () => startEditSpot(Number(btn.dataset.editSpot)));
     });
     body.querySelectorAll("[data-edit-entry]").forEach(btn => {
       btn.addEventListener("click", () => startEditContract(Number(btn.dataset.editEntry)));
@@ -4916,6 +4964,7 @@
   document.getElementById("balance-export-csv").addEventListener("click", exportBalanceCsv);
   document.getElementById("c-clear").addEventListener("click", cancelContractEdit);
   document.getElementById("c-cancel-edit").addEventListener("click", cancelContractEdit);
+  document.getElementById("s-cancel-edit").addEventListener("click", cancelSpotEdit);
 
   document.querySelectorAll(".month-input").forEach(attachMonthInputMask);
   document.getElementById("rm-avg-start").addEventListener("change", renderRoastMatrix);
