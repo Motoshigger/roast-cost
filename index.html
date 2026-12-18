@@ -1264,6 +1264,7 @@
         <table class="matrix" id="matrix"></table>
         <div class="empty" id="matrix-empty" style="display:none;">仕入れを登録すると、ここに月次単価表が表示されます。</div>
       </div>
+      <div id="matrix-hidden-brands" style="padding:10px 22px 4px;"></div>
     </div>
 
     <div class="tab-panel form-panel" data-tab-panel="roast" hidden>
@@ -1547,6 +1548,7 @@
   let unsubscribeSnapshot = null;
 
   let entries = [];
+  let hiddenBrands = []; // 各月生豆原価の表から非表示にした銘柄名(販売終了品など)。データ自体は削除しない。
   let activeTab = "contract";
   let entriesSortField = null;
   let entriesSortDir = 1;
@@ -3830,11 +3832,12 @@
       if (!usageByBrand[e.brand].includes(e.usage)) usageByBrand[e.brand].push(e.usage);
     });
 
-    const brands = [...new Set(allContribs.map(c => c.brand))].sort((a, b) => {
+    const allBrands = [...new Set(allContribs.map(c => c.brand))].sort((a, b) => {
       const aHasContract = kindsByBrand[a] && kindsByBrand[a].has("contract") ? 0 : 1;
       const bHasContract = kindsByBrand[b] && kindsByBrand[b].has("contract") ? 0 : 1;
       return aHasContract - bHasContract || a.localeCompare(b, "ja");
     });
+    const brands = allBrands.filter(b => !hiddenBrands.includes(b));
 
     const agg = {};
     allContribs.forEach(c => {
@@ -3853,7 +3856,7 @@
     headRow.innerHTML = `<th class="brand-col">銘柄</th><th class="kind-col">種別</th><th class="usage-col">用途</th>` + months.map(m => {
       const isCurrent = m === currentMonth;
       return `<th class="num${isCurrent ? " current-month" : ""}">${monthLabel(m)}${isCurrent ? `<span class="sub">今月</span>` : ""}</th>`;
-    }).join("");
+    }).join("") + `<th class="actions-col"></th>`;
     thead.appendChild(headRow);
     table.appendChild(thead);
 
@@ -3892,6 +3895,7 @@
           }
         }
       });
+      cells += `<td class="actions-col"><button type="button" class="btn-hide-brand" data-hide-brand="${brand}" title="販売終了などでこの銘柄を表から非表示にします" style="cursor:pointer;border:1px solid var(--line);background:var(--surface);color:var(--ink-soft);border-radius:6px;padding:3px 8px;font-size:11px;white-space:nowrap;">非表示</button></td>`;
       tr.innerHTML = cells;
       tbody.appendChild(tr);
     });
@@ -3903,6 +3907,12 @@
       });
     });
 
+    table.querySelectorAll("[data-hide-brand]").forEach(btn => {
+      btn.addEventListener("click", () => hideBrand(btn.dataset.hideBrand));
+    });
+
+    renderHiddenBrands();
+
     // 開いた直後は当月が見える位置までスクロールしておく(左にスクロールすればさらに過去にさかのぼれる)
     const wrap = table.closest(".table-wrap");
     if (wrap) {
@@ -3911,6 +3921,32 @@
         if (curTh) wrap.scrollLeft = Math.max(0, curTh.offsetLeft - 200);
       });
     }
+  }
+
+  function hideBrand(brand) {
+    if (!hiddenBrands.includes(brand)) hiddenBrands.push(brand);
+    render();
+  }
+
+  function unhideBrand(brand) {
+    hiddenBrands = hiddenBrands.filter(b => b !== brand);
+    render();
+  }
+
+  function renderHiddenBrands() {
+    const container = document.getElementById("matrix-hidden-brands");
+    if (!container) return;
+    if (hiddenBrands.length === 0) {
+      container.innerHTML = "";
+      return;
+    }
+    container.innerHTML = `<p class="hint" style="margin-bottom:4px;">非表示中の銘柄(販売終了品など。データは保持されたままです):</p>` +
+      `<div style="display:flex;flex-wrap:wrap;gap:6px;">` +
+      hiddenBrands.map(b => `<span class="badge" style="display:inline-flex;align-items:center;gap:6px;background:var(--line-soft);color:var(--ink);">${b}<button type="button" class="btn-unhide-brand" data-unhide-brand="${b}" style="cursor:pointer;border:none;background:var(--accent-soft);color:var(--accent-ink);border-radius:999px;padding:2px 8px;font-size:10.5px;">再表示</button></span>`).join("") +
+      `</div>`;
+    container.querySelectorAll("[data-unhide-brand]").forEach(btn => {
+      btn.addEventListener("click", () => unhideBrand(btn.dataset.unhideBrand));
+    });
   }
 
   function fillSpotFromPrevMonth(brand, month, price) {
@@ -4714,7 +4750,7 @@
 
   function saveStateLocal() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ entries, arrivals, shipments, salesContracts, contractedShipments, nextId, nextArrivalId, nextShipmentId, nextSalesContractId, nextContractedShipmentId, roastedProducts, nextRoastId, changeLog, historicalUsageKg }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ entries, hiddenBrands, arrivals, shipments, salesContracts, contractedShipments, nextId, nextArrivalId, nextShipmentId, nextSalesContractId, nextContractedShipmentId, roastedProducts, nextRoastId, changeLog, historicalUsageKg }));
     } catch (e) { /* storage unavailable, ignore */ }
   }
 
@@ -4733,6 +4769,7 @@
 
   function applyState(data) {
     entries = data.entries || [];
+    hiddenBrands = data.hiddenBrands || [];
     arrivals = data.arrivals || [];
     shipments = data.shipments || [];
     salesContracts = data.salesContracts || [];
@@ -4805,7 +4842,7 @@
   }
 
   function saveToFirestore() {
-    const state = { entries, arrivals, shipments, salesContracts, contractedShipments, nextId, nextArrivalId, nextShipmentId, nextSalesContractId, nextContractedShipmentId, roastedProducts, nextRoastId, changeLog, historicalUsageKg };
+    const state = { entries, hiddenBrands, arrivals, shipments, salesContracts, contractedShipments, nextId, nextArrivalId, nextShipmentId, nextSalesContractId, nextContractedShipmentId, roastedProducts, nextRoastId, changeLog, historicalUsageKg };
     ledgerDocRef.set(state).then(() => {
       setSyncStatus("");
     }).catch(err => {
